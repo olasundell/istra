@@ -69,4 +69,4 @@ Do not create a checkpoint for a read-only lookup or a discussion that changed n
 
 On a stale-version conflict, re-read the affected record, reconcile the concurrent change, and retry only when the intended write still applies. Never blindly overwrite newer state or reuse an idempotency key for different input.
 
-If the Istra MCP server is unavailable, explain that the plugin integration must be restored. Do not bypass it through REST, direct SQLite access, or a second persistence mechanism.
+If a required Istra tool is absent from the turn or returns `Unknown tool`, skip the affected Istra operation, mention the unavailable integration once if material, and continue the user’s task. Do not bypass Istra through REST, direct SQLite access, or a second persistence mechanism.

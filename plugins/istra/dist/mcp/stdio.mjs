@@ -1,5 +1,6 @@
 import process$1 from "node:process";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setTimeout as setTimeout$1 } from "node:timers/promises";
 import require$$0$3 from "events";
 import require$$1$1 from "util/types";
 import require$$0$7 from "util";
@@ -16345,6 +16346,7 @@ const defaultKeepAliveInitialDelayMillis = 1e4;
 const defaultMaxLifetimeSeconds = 300;
 const defaultReadinessTimeoutMillis = 2e3;
 const defaultStatementTimeoutMillis = 3e4;
+const startupConnectionRetryDelays = [250, 1e3, 2e3];
 const protectedConnectionParameters = /* @__PURE__ */ new Set([
   "application_name",
   "connectionTimeoutMillis",
@@ -16370,6 +16372,23 @@ function isPostgresConnectionFailure(error) {
   if (code2 && ["57P01", "57P02", "57P03", "ECONNREFUSED", "ECONNRESET", "EPIPE", "ETIMEDOUT", "ENETDOWN", "ENETUNREACH", "EHOSTUNREACH"].includes(code2)) return true;
   if (!(error instanceof Error)) return false;
   return error.message === "Query read timeout" || /connection (?:terminated|closed|ended) unexpectedly/i.test(error.message) || /server closed the connection unexpectedly/i.test(error.message);
+}
+async function connectForStartup(pool) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await pool.connect();
+    } catch (error) {
+      const retryDelay = startupConnectionRetryDelays[attempt];
+      const code2 = errorCode(error);
+      const connectionTimeout = error instanceof Error && [
+        "timeout expired",
+        "timeout exceeded when trying to connect",
+        "Connection terminated due to connection timeout"
+      ].includes(error.message);
+      if (retryDelay === void 0 || code2 === "08004" || code2 === "08P01" || !connectionTimeout && !isPostgresConnectionFailure(error)) throw error;
+      await setTimeout$1(retryDelay);
+    }
+  }
 }
 function aggregateRollbackFailure(error, rollbackError) {
   return new AggregateError([error, rollbackError], "PostgreSQL operation failed and its rollback did not complete");
@@ -16486,7 +16505,7 @@ class PostgresExecutor {
     const result2 = await this.query(text2, values);
     return result2.rowCount ?? result2.rows.length;
   }
-  async withConnection(work) {
+  async withConnection(work, retryStartupConnection = false) {
     const transaction = this.transactions.getStore();
     if (transaction) {
       try {
@@ -16496,7 +16515,7 @@ class PostgresExecutor {
         throw error;
       }
     }
-    const client2 = await this.pool.connect();
+    const client2 = await (retryStartupConnection ? connectForStartup(this.pool) : this.pool.connect());
     let destroyClient = false;
     try {
       return await work(client2);
@@ -16564,7 +16583,7 @@ function assertCompatibleMigrationHistory$1(applied) {
     }
   }
 }
-async function migratePostgres(executor) {
+async function migratePostgres(executor, retryStartupConnection = false) {
   return executor.withConnection(async (client2) => {
     await client2.query("BEGIN");
     try {
@@ -16596,7 +16615,7 @@ async function migratePostgres(executor) {
       }
       throw error;
     }
-  });
+  }, retryStartupConnection);
 }
 class PostgresDatabase {
   constructor(pool, target, readinessTimeoutMillis = defaultReadinessTimeoutMillis) {
@@ -16645,7 +16664,7 @@ async function openPostgresDatabase(options) {
     options.readinessTimeoutMillis ?? defaultReadinessTimeoutMillis
   );
   try {
-    if (options.migrate !== false) await migratePostgres(database.executor);
+    if (options.migrate !== false) await migratePostgres(database.executor, options.retryStartupConnection);
     return database;
   } catch (error) {
     await database.close();
@@ -22231,7 +22250,8 @@ async function createRuntime(options = {}) {
     const database2 = await openPostgresDatabase({
       connectionString: config2.databaseUrl,
       max: config2.poolMax,
-      applicationName: "istra"
+      applicationName: "istra",
+      retryStartupConnection: options.retryPostgresStartupConnection
     });
     const repository2 = new PostgresIstraRepository(database2.executor);
     const operationalRepository2 = new PostgresOperationalRepository(database2.executor);
@@ -33368,7 +33388,7 @@ function createMcpServer(service, runtimeInfo2) {
   return server2;
 }
 const runtimeInfo = await captureMcpRuntimeInfo(new URL(import.meta.url));
-const runtime = await createRuntime();
+const runtime = await createRuntime({ retryPostgresStartupConnection: true });
 const server = createMcpServer(runtime.service, runtimeInfo);
 const transport = new StdioServerTransport();
 const close = async () => {

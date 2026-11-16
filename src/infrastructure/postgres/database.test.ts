@@ -21,8 +21,9 @@ function result(rows: Record<string, unknown>[] = []): QueryResult {
 function transactionPool(query: (text: string) => Promise<QueryResult>) {
   const release = vi.fn()
   const client = { query, release } as unknown as PoolClient
-  const pool = { connect: vi.fn(async () => client) } as unknown as Pool
-  return { client, pool, release }
+  const connect = vi.fn(async () => client)
+  const pool = { connect } as unknown as Pool
+  return { client, pool, connect, release }
 }
 
 describe('PostgreSQL connection resilience', () => {
@@ -165,20 +166,57 @@ describe('PostgreSQL connection resilience', () => {
     expect(release).toHaveBeenCalledWith(true)
   })
 
-  it('does not wait for rollback after a migration connection failure', async () => {
+  it('retries a dropped PostgreSQL handshake before starting one migration', async () => {
+    const query = vi.fn(async (_text: string) => result())
+    const { pool, connect } = transactionPool(query)
+    connect.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
+
+    await migratePostgres(new PostgresExecutor(pool), true)
+
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(query.mock.calls.filter(([text]) => text === 'BEGIN')).toHaveLength(1)
+    expect(query).toHaveBeenLastCalledWith('COMMIT')
+  })
+
+  it('bounds initial connection retries and never starts a migration while disconnected', async () => {
+    const query = vi.fn(async () => result())
+    const { pool, connect } = transactionPool(query)
+    const error = new Error('Connection terminated due to connection timeout')
+    connect.mockRejectedValue(error)
+
+    await expect(migratePostgres(new PostgresExecutor(pool), true)).rejects.toBe(error)
+
+    expect(connect).toHaveBeenCalledTimes(4)
+    expect(query).not.toHaveBeenCalled()
+  }, 10_000)
+
+  it('fails immediately on a PostgreSQL authentication error', async () => {
+    const query = vi.fn(async () => result())
+    const { pool, connect } = transactionPool(query)
+    const error = Object.assign(new Error('password authentication failed'), { code: '28P01' })
+    connect.mockRejectedValue(error)
+
+    await expect(migratePostgres(new PostgresExecutor(pool), true)).rejects.toBe(error)
+
+    expect(connect).toHaveBeenCalledOnce()
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it('does not retry or wait for rollback after a migration connection failure', async () => {
     const query = vi.fn(async (text: string) => {
       if (text === 'BEGIN') return result()
       throw new Error('Query read timeout')
     })
-    const { pool, release } = transactionPool(query)
+    const { pool, connect, release } = transactionPool(query)
     const executor = new PostgresExecutor(pool)
 
-    await expect(migratePostgres(executor)).rejects.toThrow('Query read timeout')
+    await expect(migratePostgres(executor, true)).rejects.toThrow('Query read timeout')
 
     expect(query.mock.calls.map(([text]) => text)).toEqual([
       'BEGIN',
       'SELECT pg_advisory_xact_lock($1::bigint)',
     ])
+    expect(connect).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledWith(true)
   })
 

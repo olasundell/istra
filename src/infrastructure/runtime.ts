@@ -20,7 +20,7 @@ export interface IstraRuntime {
   close(): Promise<void>
 }
 
-export async function createRuntime(options: StorageConfigOptions = {}): Promise<IstraRuntime> {
+export async function createRuntime(options: StorageConfigOptions & { retryPostgresStartupConnection?: boolean } = {}): Promise<IstraRuntime> {
   const config = await resolveStorageConfig(options)
 
   if (config.backend === 'postgresql') {
@@ -28,6 +28,7 @@ export async function createRuntime(options: StorageConfigOptions = {}): Promise
       connectionString: config.databaseUrl!,
       max: config.poolMax,
       applicationName: 'istra',
+      retryStartupConnection: options.retryPostgresStartupConnection,
     })
     const repository = new PostgresIstraRepository(database.executor)
     const operationalRepository = new PostgresOperationalRepository(database.executor)

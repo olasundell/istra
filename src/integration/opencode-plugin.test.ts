@@ -4,9 +4,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const execFileAsync = promisify(execFile);
 // Subprocess start-up is much slower than the 5 s default on a contended machine.
@@ -15,6 +15,8 @@ const pluginRoot = resolve("plugins/istra");
 const entry = pathToFileURL(resolve(pluginRoot, "dist/server.mjs")).href;
 const runtimePath = resolve(pluginRoot, "dist/mcp/stdio.mjs");
 const instructionPath = resolve(pluginRoot, "instructions/opencode-project-memory.md");
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("OpenCode plugin package", () => {
   it("declares an OpenCode server export and packages its runtime assets", async () => {
@@ -70,38 +72,60 @@ describe("OpenCode plugin package", () => {
   }, subprocessTestTimeout);
 
   it("adds Istra on OpenCode 1 only when the user has not already configured it", async () => {
-    const module = await import(entry) as { default: { id: string; server: () => Promise<{ config?: (config: Record<string, unknown>) => Promise<void> }> } };
-    const hooks = await module.default.server();
-    const config: Record<string, unknown> = { instructions: ["existing.md"] };
+    vi.stubEnv("PATH", dirname(process.execPath));
+    const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
+    const hooks = await plugin.server({} as Parameters<typeof plugin.server>[0]);
+    const config = { instructions: ["existing.md"] };
 
     await hooks.config?.(config);
     await hooks.config?.(config);
 
-    expect(module.default.id).toBe("istra");
+    expect(plugin.id).toBe("istra");
     expect(config).toMatchObject({
       mcp: {
         istra: {
           type: "local",
-          command: ["node", runtimePath],
+          command: [process.execPath, runtimePath],
           enabled: true,
           timeout: 120_000,
         },
       },
-      instructions: ["existing.md", instructionPath],
+      instructions: ["existing.md"],
     });
 
-    const overridden: Record<string, unknown> = {
-      mcp: { istra: { type: "remote", url: "https://example.test/mcp" } },
+    const override = { type: "remote", url: "https://example.test/mcp", enabled: false } as const;
+    const overridden = {
+      mcp: { istra: override },
     };
     await hooks.config?.(overridden);
 
-    expect(overridden).toMatchObject({
-      mcp: { istra: { type: "remote", url: "https://example.test/mcp" } },
-      instructions: [instructionPath],
-    });
+    expect(overridden).toEqual({ mcp: { istra: override } });
+  });
+
+  it("adds the OpenCode 1 instructions only while Istra is connected", async () => {
+    const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
+    const directory = "/workspace/project";
+    const status = vi.fn()
+      .mockResolvedValueOnce({ data: { istra: { status: "failed" } } })
+      .mockRejectedValueOnce(new Error("MCP status unavailable"))
+      .mockResolvedValue({ data: { istra: { status: "connected" } } });
+    const hooks = await plugin.server({ client: { mcp: { status } }, directory } as unknown as Parameters<typeof plugin.server>[0]);
+    const addInstructions = hooks["experimental.chat.system.transform"]!;
+    const input = {} as Parameters<typeof addInstructions>[0];
+    const system = ["Existing instructions"];
+
+    await addInstructions(input, { system });
+    await addInstructions(input, { system });
+    expect(system).toEqual(["Existing instructions"]);
+
+    await addInstructions(input, { system });
+    await addInstructions(input, { system });
+    expect(system).toEqual(["Existing instructions", await readFile(instructionPath, "utf8")]);
+    expect(status).toHaveBeenCalledWith({ query: { directory }, signal: expect.any(AbortSignal) });
   });
 
   it("registers Istra and its instructions through the OpenCode 2 setup API", async () => {
+    vi.stubEnv("PATH", dirname(process.execPath));
     const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
     type Context = Parameters<typeof plugin.setup>[0];
     const transform = vi.fn<Context["mcp"]["transform"]>().mockResolvedValue(undefined);
@@ -115,7 +139,7 @@ describe("OpenCode plugin package", () => {
     registerMcp({ get: () => undefined, set });
     expect(set).toHaveBeenCalledExactlyOnceWith("istra", {
       type: "local",
-      command: ["node", runtimePath],
+      command: [process.execPath, runtimePath],
       codemode: false,
       timeout: { startup: 120_000, catalog: 120_000, execution: 120_000 },
     });
@@ -128,8 +152,17 @@ describe("OpenCode plugin package", () => {
     expect(hookName).toBe("context");
     const existing = { type: "text", text: "Existing instructions" };
     const system = [existing];
-    addInstructions({ system });
-    addInstructions({ system });
+    addInstructions({ system, tools: { other_mcp_tool: {} } });
+    addInstructions({ system, tools: { istra_resolve_project: {} } });
+    expect(system).toEqual([existing]);
+
+    const tools = { istra_resolve_project: {}, istra_get_project_pulse_summary: {} };
+    addInstructions({ system, tools });
+    addInstructions({ system, tools });
     expect(system).toEqual([existing, { type: "text", text: await readFile(instructionPath, "utf8") }]);
+
+    const disconnectedSystem = [existing];
+    addInstructions({ system: disconnectedSystem, tools: {} });
+    expect(disconnectedSystem).toEqual([existing]);
   });
 });

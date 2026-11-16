@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   Pool,
   type PoolClient,
@@ -16,6 +17,7 @@ const defaultKeepAliveInitialDelayMillis = 10_000
 const defaultMaxLifetimeSeconds = 300
 const defaultReadinessTimeoutMillis = 2_000
 const defaultStatementTimeoutMillis = 30_000
+const startupConnectionRetryDelays = [250, 1_000, 2_000]
 const protectedConnectionParameters = new Set([
   'application_name',
   'connectionTimeoutMillis',
@@ -51,6 +53,7 @@ export interface PostgresConnectionOptions {
   applicationName?: string
   ssl?: PoolConfig['ssl']
   migrate?: boolean
+  retryStartupConnection?: boolean
   onPoolError?: (error: Error, diagnostics: PostgresPoolDiagnostics) => void
 }
 
@@ -86,6 +89,25 @@ export function isPostgresConnectionFailure(error: unknown): boolean {
   return error.message === 'Query read timeout'
     || /connection (?:terminated|closed|ended) unexpectedly/i.test(error.message)
     || /server closed the connection unexpectedly/i.test(error.message)
+}
+
+async function connectForStartup(pool: Pool): Promise<PoolClient> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await pool.connect()
+    } catch (error) {
+      const retryDelay = startupConnectionRetryDelays[attempt]
+      const code = errorCode(error)
+      const connectionTimeout = error instanceof Error && [
+        'timeout expired',
+        'timeout exceeded when trying to connect',
+        'Connection terminated due to connection timeout',
+      ].includes(error.message)
+      if (retryDelay === undefined || code === '08004' || code === '08P01'
+        || (!connectionTimeout && !isPostgresConnectionFailure(error))) throw error
+      await delay(retryDelay)
+    }
+  }
 }
 
 function aggregateRollbackFailure(error: unknown, rollbackError: unknown): AggregateError {
@@ -222,7 +244,7 @@ export class PostgresExecutor {
     return result.rowCount ?? result.rows.length
   }
 
-  async withConnection<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  async withConnection<T>(work: (client: PoolClient) => Promise<T>, retryStartupConnection = false): Promise<T> {
     const transaction = this.transactions.getStore()
     if (transaction) {
       try {
@@ -232,7 +254,7 @@ export class PostgresExecutor {
         throw error
       }
     }
-    const client = await this.pool.connect()
+    const client = await (retryStartupConnection ? connectForStartup(this.pool) : this.pool.connect())
     let destroyClient = false
     try {
       return await work(client)
@@ -309,7 +331,7 @@ function assertCompatibleMigrationHistory(applied: MigrationRow[]): void {
   }
 }
 
-export async function migratePostgres(executor: PostgresExecutor): Promise<number> {
+export async function migratePostgres(executor: PostgresExecutor, retryStartupConnection = false): Promise<number> {
   return executor.withConnection(async (client) => {
     await client.query('BEGIN')
     try {
@@ -341,7 +363,7 @@ export async function migratePostgres(executor: PostgresExecutor): Promise<numbe
       }
       throw error
     }
-  })
+  }, retryStartupConnection)
 }
 
 export class PostgresDatabase {
@@ -394,7 +416,7 @@ export async function openPostgresDatabase(options: PostgresConnectionOptions): 
     options.readinessTimeoutMillis ?? defaultReadinessTimeoutMillis,
   )
   try {
-    if (options.migrate !== false) await migratePostgres(database.executor)
+    if (options.migrate !== false) await migratePostgres(database.executor, options.retryStartupConnection)
     return database
   } catch (error) {
     await database.close()

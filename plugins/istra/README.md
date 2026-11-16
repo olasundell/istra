@@ -64,10 +64,14 @@ On OpenCode 1, use `opencode plugin opencode-istra --global`.
 
 For local development, add `{"package": "file:///absolute/path/to/Istra/plugins/istra"}` to `plugins` in `opencode.json`. On OpenCode 1, add the absolute directory path as a string to `plugin`.
 
-The plugin registers a local `istra` MCP server, exposes tools with an `istra_` prefix and honours any existing Istra MCP configuration. OpenCode writes use `client: "opencode-plugin:istra"`.
+The plugin registers a local `istra` MCP server, exposes tools with an `istra_` prefix and honours any existing Istra MCP configuration. It looks for Node on OpenCode's `PATH` and in the standard Homebrew locations on macOS. The bundled MCP starts with a short, bounded retry if its initial PostgreSQL connection drops. OpenCode writes use `client: "opencode-plugin:istra"`.
+
+OpenCode 2 adds the workflow on turns that expose `istra_resolve_project` and `istra_get_project_pulse_summary`. OpenCode 1 checks the Istra MCP connection before adding the workflow. If Istra still fails to connect in OpenCode 2, open `/mcps` and connect Istra again.
+
+When updating a local installation, point any explicit Istra MCP command at the new bundle as well as updating the plugin loader. Restart the OpenCode process for that checkout and use `istra_get_runtime_info` to compare its `bundleSha256` with the new `dist/mcp/stdio.mjs`.
 
 ## Behaviour
 
 Agents report only concrete or strongly suspected faults in Istra itself—its MCP tools, packaging, instructions, or workflow. They report once per root cause after a quick check, without blocking user work, and never include secrets or recursively report a reporter failure.
 
-To override the runtime, configure `mcp.servers.istra` in `opencode.json` with a local command that runs `node` and this package's `dist/mcp/stdio.mjs` file. Set `codemode` to `false` to keep the `istra_` tool names. On OpenCode 1, configure `mcp.istra`.
+To override the runtime, configure `mcp.servers.istra` in `opencode.json` with a local command that runs Node and this package's `dist/mcp/stdio.mjs` file. Use an absolute path to Node for installations outside the search paths above. Set `codemode` to `false` to keep the `istra_` tool names. On OpenCode 1, configure `mcp.istra`.
