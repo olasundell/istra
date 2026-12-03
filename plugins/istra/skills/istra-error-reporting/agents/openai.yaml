@@ -4,7 +4,7 @@ interface:
   icon_small: "./assets/istra-mark.png"
   icon_large: "./assets/istra-mark.png"
   brand_color: "#064DBF"
-  default_prompt: "Use $istra-error-reporting to record this perceived Istra fault safely."
+  default_prompt: "Use $istra-error-reporting to check .istrarc before recording this perceived Istra fault."
 dependencies:
   tools:
     - type: "mcp"

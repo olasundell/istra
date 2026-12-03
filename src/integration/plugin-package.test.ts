@@ -1,12 +1,14 @@
 // @vitest-environment node
 
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { readCheckoutConfig } from "../../plugins/istra/scripts/checkout-config.mjs";
 import type { CheckpointSaveResult, ErrorReport, Project } from "../domain/contracts.js";
 import { createRuntime } from "../infrastructure/runtime.js";
 
@@ -14,6 +16,7 @@ const pluginRoot = resolve("plugins/istra");
 // Subprocess start-up is much slower than the 5 s default on a contended machine.
 const subprocessTestTimeout = 30_000;
 const temporaryDirectories: string[] = [];
+const projectId = "550e8400-e29b-41d4-a716-446655440000";
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((path) => rm(path, { force: true, recursive: true })));
@@ -62,9 +65,13 @@ describe("Codex plugin package", () => {
     expect(skill).toContain('client: "cursor-plugin:istra"');
     expect(agentMetadata).toMatch(/requirements, work and evidence/i);
     expect(reportingMetadata).toMatch(/allow_implicit_invocation: true/);
-    expect(reportingSkill).toMatch(/report concrete or strongly suspected faults/i);
+    expect(reportingSkill).toMatch(/report(?:ing)? concrete or strongly suspected faults/i);
+    expect(reportingSkill).toContain("Before any Istra MCP call, apply the local `.istrarc` check");
     expect(reportingSkill).toContain("Never report a `report_error` failure");
-    expect(skill).toContain("Call `resolve_project` first with the current checkout path.");
+    const checkoutCheck = skill.indexOf("Before any Istra MCP call");
+    expect(checkoutCheck).toBeGreaterThanOrEqual(0);
+    expect(skill.indexOf("call `resolve_project`")).toBeGreaterThan(checkoutCheck);
+    expect(skill).toContain("Include `projectId` when configured.");
     expect(skill).toContain("Call `get_project_pulse_summary`");
     for (const tool of ["list_requirements_page", "list_operational_work_items_page", "list_external_blockers", "list_evidence_page"]) {
       expect(skill).toContain(`\`${tool}\``);
@@ -78,6 +85,55 @@ describe("Codex plugin package", () => {
     expect(skill).toContain("Confirm that `save_checkpoint` returned its snapshot identifier and digest.");
     expect(skill).toContain("Do not bypass it through REST, direct SQLite access or a second persistence mechanism.");
   });
+
+  it("runs the shared Codex and Claude pre-tool hook against the active checkout", async () => {
+    const checkout = await mkdtemp(join(tmpdir(), "istra-checkout-"));
+    const installation = await mkdtemp(join(tmpdir(), "istra-hook-package-"));
+    temporaryDirectories.push(checkout, installation);
+    await Promise.all([
+      cp(join(pluginRoot, "hooks"), join(installation, "hooks"), { recursive: true }),
+      cp(join(pluginRoot, "scripts"), join(installation, "scripts"), { recursive: true }),
+    ]);
+    const { hooks } = JSON.parse(await readFile(join(installation, "hooks/hooks.json"), "utf8")) as {
+      hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> };
+    };
+    const preToolUse = hooks.PreToolUse[0]!;
+    const matcher = new RegExp(preToolUse.matcher);
+    expect(matcher.test("mcp__istra__resolve_project")).toBe(true);
+    expect(matcher.test("mcp__plugin_istra_istra__report_error")).toBe(true);
+    expect(matcher.test("mcp__another_server__get_project")).toBe(false);
+    expect(preToolUse.hooks[0]?.command).toBe('node "${CLAUDE_PLUGIN_ROOT}/scripts/check-before-istra-tool.mjs"');
+
+    execFileSync("git", ["init", "--quiet"], { cwd: checkout });
+    const nested = join(checkout, "src");
+    await mkdir(nested);
+    await writeFile(join(installation, ".istrarc"), '{"disabled":true}');
+    const marker = join(checkout, ".istrarc");
+    const runHook = () => execFileSync(process.execPath, [join(installation, "scripts/check-before-istra-tool.mjs")], {
+      cwd: installation,
+      encoding: "utf8",
+      input: JSON.stringify({ cwd: nested, tool_name: "mcp__istra__resolve_project" }),
+    });
+
+    expect(runHook()).toBe("");
+    await writeFile(marker, JSON.stringify({ projectId }));
+    expect(runHook()).toBe("");
+    await writeFile(marker, '{"disabled":true}');
+    expect(JSON.parse(runHook())).toMatchObject({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringMatching(/disabled/),
+      },
+    });
+    await writeFile(marker, "{");
+    expect(JSON.parse(runHook())).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringMatching(/malformed JSON/),
+      },
+    });
+  }, subprocessTestTimeout);
 
   it("runs the bundled stdio server outside the checkout and shares the application database", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "istra-plugin-test-"));
@@ -271,4 +327,26 @@ describe("Codex plugin package", () => {
       await transport.close();
     }
   }, subprocessTestTimeout);
+});
+
+describe("Istra checkout configuration", () => {
+  it.each([
+    ["absent", undefined, { state: "enabled" }],
+    ["empty object", "{}", { state: "enabled", projectId: undefined }],
+    ["configured project", JSON.stringify({ projectId, disabled: false }), { state: "enabled", projectId }],
+    ["checkout opt-out", '{"disabled":true}', { state: "disabled" }],
+    ["opt-out with an invalid project ID", '{"disabled":true,"projectId":1}', { state: "disabled" }],
+    ["blank", "", { state: "invalid", reason: expect.stringMatching(/blank/) }],
+    ["whitespace only", " \n\t", { state: "invalid", reason: expect.stringMatching(/blank/) }],
+    ["malformed JSON", "{", { state: "invalid", reason: expect.stringMatching(/malformed JSON/) }],
+    ["non-object JSON", "null", { state: "invalid", reason: expect.stringMatching(/JSON object/) }],
+    ["misspelt setting", '{"disbaled":true}', { state: "invalid", reason: expect.stringMatching(/only the projectId and disabled keys/) }],
+    ["invalid flag", '{"disabled":"true"}', { state: "invalid", reason: expect.stringMatching(/disabled.*boolean/) }],
+    ["invalid project ID", '{"projectId":"project"}', { state: "invalid", reason: expect.stringMatching(/projectId.*UUID/) }],
+  ] as const)("checks the %s case in a non-Git workspace", async (_case, contents, expected) => {
+    const checkout = await mkdtemp(join(tmpdir(), "istra-checkout-"));
+    temporaryDirectories.push(checkout);
+    if (contents !== undefined) await writeFile(join(checkout, ".istrarc"), contents);
+    await expect(readCheckoutConfig(checkout)).resolves.toMatchObject(expected);
+  });
 });

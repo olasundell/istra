@@ -15,7 +15,7 @@ Add Cursor as a first-class Istra host in the existing `plugins/istra` bundle. C
 
 ## Non-goals
 
-- Hooks, custom agents, plugin variables, canvases, or a Cursor-specific fork of the skills.
+- Hooks beyond the checkout guard, custom agents, plugin variables, canvases, or a Cursor-specific fork of the skills.
 - Changing Claude Code / Codex `.mcp.json`, the OpenCode entrypoint, or the Hermes skill copies.
 - Submitting the plugin to cursor.com/marketplace.
 - Live Cursor-window tests in CI.
@@ -31,6 +31,7 @@ istra/                                  # repository
 │   └── marketplace.json                # Cursor marketplace index
 └── plugins/istra/
     ├── .cursor-plugin/plugin.json      # Cursor host manifest
+    ├── .cursor-plugin/hooks.json       # Cursor checkout guard
     ├── mcp.json                        # Cursor MCP only
     ├── .mcp.json                       # unchanged; Claude Code / Codex
     ├── rules/istra-project-memory.mdc
@@ -42,7 +43,7 @@ istra/                                  # repository
     └── dist/mcp/stdio.mjs              # existing bundled runtime
 ```
 
-The Cursor manifest explicitly registers `skills/`, `rules/`, `commands/`, and plugin-root `mcp.json`, matching Cursor's published plugin examples and keeping component discovery reviewable from the manifest.
+The Cursor manifest registers `skills/`, `rules/`, `commands/`, the checkout guard and plugin-root `mcp.json`.
 
 Local development: copy `plugins/istra` to `~/.cursor/plugins/local/istra`, then run **Developer: Reload Window**. Cursor rejects a symlink whose target is outside the local plugin directory.
 
@@ -61,6 +62,7 @@ Local development: copy `plugins/istra` to `~/.cursor/plugins/local/istra`, then
 - `commands`: `./commands/`
 - `skills`: `./skills/`
 - `rules`: `./rules/`
+- `hooks`: `./.cursor-plugin/hooks.json`
 - `mcpServers`: `./mcp.json`
 
 No `variables` schema: `ISTRA_DATA_DIR` and related settings remain environment / platform-local configuration, as for every other host.
@@ -73,6 +75,10 @@ No `variables` schema: `ISTRA_DATA_DIR` and related settings remain environment 
 - one plugin entry: `name` `istra`, `source` `./plugins/istra`, Cursor-specific description
 
 All paths are relative. No `..` segments and no absolute paths.
+
+## Checkout guard
+
+The `beforeMCPExecution` hook checks Istra tool calls against the workspace's `.istrarc` before dispatch. It uses the workspace paths supplied by Cursor and denies Istra calls if it cannot identify the active workspace. A disabled or invalid configuration blocks Istra calls and other MCP servers continue through Cursor's normal permissions. [Cursor hook reference](https://docs.grok.com/build/agents-window/hooks#beforeshellexecution--beforemcpexecution)
 
 ## MCP
 

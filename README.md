@@ -131,6 +131,8 @@ For recorded runs, `startedAt` is optional and defaults to the creation time. Ve
 
 The installable plugin source lives in `plugins/istra`. It packages the stdio MCP server, the `istra-project-memory` skill, and the implicitly triggered `istra-error-reporting` skill. The latter tells agents when to report Istra faults autonomously, safely, and without blocking the user’s task.
 
+Use a checkout-root `.istrarc` to select an Istra project or opt out of Istra across the agent plugins. [Checkout configuration](plugins/istra/README.md#checkout-configuration)
+
 Build the self-contained plugin runtime with:
 
 ```bash

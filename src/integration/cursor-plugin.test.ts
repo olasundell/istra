@@ -1,6 +1,7 @@
 // @vitest-environment node
 
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { execSync } from "node:child_process";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -62,6 +63,7 @@ describe("Cursor plugin package", () => {
       commands: "./commands/",
       skills: "./skills/",
       rules: "./rules/",
+      hooks: "./.cursor-plugin/hooks.json",
       mcpServers: "./mcp.json",
     });
     expect(mcp.mcpServers.istra).toMatchObject({
@@ -78,6 +80,59 @@ describe("Cursor plugin package", () => {
       expect(docs).not.toMatch(/ln -s[^\n]*~\/\.cursor\/plugins\/local\/istra/);
     }
   });
+
+  it("checks the workspace .istrarc before dispatching Istra tools in a copied plugin", async () => {
+    const isolatedRoot = await mkdtemp(join(tmpdir(), "istra cursor hook "));
+    const workspace = await mkdtemp(join(tmpdir(), "istra-cursor-workspace-"));
+    const secondWorkspace = await mkdtemp(join(tmpdir(), "istra-cursor-workspace-"));
+    temporaryDirectories.push(isolatedRoot, workspace, secondWorkspace);
+    for (const directory of [".cursor-plugin", "scripts"]) {
+      await cp(join(pluginRoot, directory), join(isolatedRoot, directory), { recursive: true });
+    }
+    const manifest = JSON.parse(await readFile(join(isolatedRoot, ".cursor-plugin/plugin.json"), "utf8"));
+    const hook = JSON.parse(await readFile(join(isolatedRoot, manifest.hooks), "utf8"));
+    expect(hook).toEqual({
+      version: 1,
+      hooks: { beforeMCPExecution: [{ command: "node ./scripts/cursor-checkout-hook.mjs" }] },
+    });
+    const [handler] = hook.hooks.beforeMCPExecution;
+    const run = (overrides = {}) => JSON.parse(execSync(handler.command, {
+      cwd: isolatedRoot,
+      encoding: "utf8",
+      env: { ...process.env, CURSOR_PROJECT_DIR: workspace },
+      input: JSON.stringify({
+        hook_event_name: "beforeMCPExecution",
+        workspace_roots: [workspace],
+        mcp_server_name: "istra",
+        tool_name: "resolve_project",
+        tool_input: JSON.stringify({ workspacePath: secondWorkspace }),
+        ...overrides,
+      }),
+    }));
+
+    const rcPath = join(workspace, ".istrarc");
+    await writeFile(join(isolatedRoot, ".istrarc"), '{"disabled":true}');
+    expect(run()).toEqual({ permission: "allow" });
+
+    await writeFile(rcPath, '{"projectId":"c5be78a3-31be-4851-8276-7f4094f60082"}');
+    expect(run()).toEqual({ permission: "allow" });
+
+    await writeFile(rcPath, '{"disabled":true}');
+    expect(run()).toEqual({ permission: "deny", agent_message: "Istra is disabled for this checkout." });
+    expect(run({ workspace_roots: undefined })).toMatchObject({ permission: "deny" });
+    expect(run({ mcp_server_name: "other" })).toEqual({ permission: "allow" });
+    expect(run({ workspace_roots: [workspace, secondWorkspace], cwd: secondWorkspace })).toEqual({ permission: "allow" });
+    expect(run({ workspace_roots: [workspace, secondWorkspace] })).toMatchObject({
+      permission: "deny",
+      agent_message: expect.stringMatching(/could not be identified/),
+    });
+
+    await writeFile(rcPath, " \n");
+    expect(run()).toMatchObject({ permission: "deny", agent_message: expect.stringMatching(/\.istrarc is blank/) });
+
+    await writeFile(rcPath, '{"disabled":');
+    expect(run()).toMatchObject({ permission: "deny", agent_message: expect.stringMatching(/malformed JSON/) });
+  }, 30_000);
 
   it("runs the copied Cursor MCP bundle outside the checkout", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "istra-cursor-data-"));
@@ -138,6 +193,9 @@ describe("Cursor plugin package", () => {
     expect(errorReporting).toContain("Never report a `report_error` failure");
     expect(rule).toMatch(/^---\n(?:.+\n)*alwaysApply: true\n(?:.+\n)*---/m);
     expect(rule).toContain('client: "cursor-plugin:istra"');
+    for (const instructions of [rule, pulse, checkpoint, reportFault]) {
+      expect(instructions).toMatch(/\.istrarc` check.*before any Istra MCP call/);
+    }
     expect(pulse).toMatch(/^---\nname: istra-pulse\ndescription: .+\n---/m);
     expect(pulse).toContain("`resolve_project`");
     expect(pulse).toContain("`get_project_pulse_summary`");

@@ -28,5 +28,6 @@
   "commands": "./commands/",
   "skills": "./skills/",
   "rules": "./rules/",
+  "hooks": "./.cursor-plugin/hooks.json",
   "mcpServers": "./mcp.json"
 }

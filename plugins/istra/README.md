@@ -5,6 +5,24 @@ This package adds durable, local-first operational project memory to Codex, Clau
 
 The bundle requires Node.js 24 or newer because its MCP runtime uses `node:sqlite`. Set `ISTRA_DATA_DIR` to share a non-default Istra data directory.
 
+## Checkout configuration
+
+Put a JSON `.istrarc` file at the Git repository or worktree root. For a project outside Git, use the workspace root.
+
+```json
+{
+  "projectId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+Replace the example UUID with the ID of an existing project in the plugin's configured Istra store. The agent verifies that the ID belongs to an existing project and agrees with any registered workspace links. Clones and worktrees that use the same Istra store can share this file.
+
+- **Missing file or `{}`** uses the existing workspace path or alias lookup.
+- **`{"disabled": true}`** silently skips all Istra calls for the checkout. You can keep a `projectId` in the file while Istra is disabled.
+- **Blank, unreadable, malformed or invalid file** skips Istra and reports the reason once per session. A present file must be a JSON object with only the optional `projectId` and `disabled` keys. When enabled, `projectId` must be a UUID string if supplied. `disabled` must be a boolean if supplied.
+
+The agent checks `.istrarc` locally before using any Istra tool, including explicit commands and fault reporting. When active, the bundled Codex, Claude Code and Cursor hooks also check Istra calls before dispatch. OpenCode 2 removes blocked Istra tools from the session when it can identify the checkout. Hermes applies a pre-tool check for known local workspaces. A host with a static MCP configuration may still show the Istra connection and tools when the checkout has opted out.
+
 ## Claude Code
 
 Add the repository marketplace and install the plugin at user scope:

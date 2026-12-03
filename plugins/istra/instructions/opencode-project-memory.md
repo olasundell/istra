@@ -1,5 +1,13 @@
 # Istra Project Memory
 
+## Check the checkout before using Istra
+
+Before any Istra MCP call, including health checks and fault reports, use the plugin's current `.istrarc` check for the active checkout if available. Otherwise, use local tools to read `.istrarc` at the active Git repository or worktree root. Outside Git, use the active project workspace root. Recheck when switching checkouts or after editing `.istrarc`.
+
+1. A missing file acts like `{}`. A present file must be a JSON object with only the optional `disabled` and `projectId` keys. If present, `disabled` must be a boolean.
+2. With `disabled: true`, skip all Istra calls and continue the task silently. The `projectId` value is ignored.
+3. Otherwise, a supplied `projectId` must be a UUID string. For a blank, unreadable, malformed or invalid file, report `.istrarc` and the reason once per session, skip Istra, and continue the task. Use local output for the diagnostic.
+
 Use Istra as the only durable data path for project memory. Do not read or edit its SQLite database directly, and do not recreate Istra state in files, comments, or another tracker.
 
 ## Report Istra faults
@@ -10,8 +18,8 @@ Report once per root cause with a task-scoped idempotency key, reusing that key 
 
 ## Begin work
 
-1. Call `istra_resolve_project` first with the current checkout path.
-2. If exactly one project matches, use it. If none matches, call `istra_list_projects` with a narrow query before considering a new project. If several projects remain plausible, ask the user; never choose by title or recency alone.
+1. After the checkout check, call `istra_resolve_project` with the current checkout path as `workspacePath`. Include `projectId` when configured. If the configured ID is unknown or conflicts with the workspace links, report the reason and stop the Istra workflow for this checkout.
+2. If exactly one project matches, use it. If a path-only lookup finds no match, continue the task without Istra. When the user explicitly asks to use Istra, a narrow `istra_list_projects` query can help before considering a new project. If several projects remain plausible, ask the user to confirm the project.
 3. Call `istra_get_project_pulse_summary` to read the current checkpoint, requirement roll-up, queue head, blockers, and evidence warnings.
 4. Call `istra_list_work_queues`, then call `istra_list_requirements_page`, `istra_list_operational_work_items_page`, `istra_list_external_blockers`, and `istra_list_evidence_page` for the relevant project. Request unresolved blockers and include stale evidence. Follow pagination only as far as the task requires.
 5. Use `istra_search` or `istra_list_project_history_page` when prior decisions, discoveries, runs, or evidence may affect the task.

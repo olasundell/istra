@@ -1,9 +1,19 @@
 ---
 name: istra-project-memory
-description: Use Istra as durable operational project memory through its MCP tools. Trigger when an agent starts, resumes or closes work tracked in Istra; resolves a checkout to a project; reads or maintains requirements, queues, blockers or evidence; records command runs and verification; or inspects project history and checkpoints.
+description: Check the active checkout's .istrarc before using Istra as durable operational project memory. Use when starting, resuming or closing Istra-tracked work, resolving a checkout, maintaining requirements or queues, or recording evidence and checkpoints.
 ---
 
 # Istra Project Memory
+
+## Check the checkout before using Istra
+
+Before any Istra MCP call, including health checks and fault reports, use local tools to read `.istrarc` at the active Git repository or worktree root. Outside Git, use the active project workspace root. Recheck when switching checkouts or after editing `.istrarc`.
+
+1. A missing file acts like `{}`. A present file must be a JSON object with only the optional `disabled` and `projectId` keys. If present, `disabled` must be a boolean.
+2. With `disabled: true`, skip all Istra calls and continue the task silently. The `projectId` value is ignored.
+3. Otherwise, a supplied `projectId` must be a UUID string. For a blank, unreadable, malformed or invalid file, report `.istrarc` and the reason once per session, skip Istra, and continue the task. Use local output for the diagnostic.
+
+## Begin Work
 
 Use Istra as the only durable data path for project memory. Do not read or edit its SQLite database directly, and do not recreate Istra state in files, comments or another tracker.
 
@@ -11,10 +21,8 @@ If Istra’s MCP tools, plugin packaging, bundled instructions or prescribed wor
 
 Select the MCP client identity from the current host before any write: use `client: "codex-plugin:istra"` in Codex, `client: "claude-plugin:istra"` in Claude Code, and `client: "cursor-plugin:istra"` in Cursor. Apply the selected identity to every mutation, including error reports and automation calls.
 
-## Begin Work
-
-1. Call `resolve_project` first with the current checkout path.
-2. If exactly one project matches, use it. If none matches, call `list_projects` with a narrow query before considering a new project. If several projects remain plausible, ask the user; never choose by title or recency alone.
+1. After the checkout check, call `resolve_project` with the current checkout path as `workspacePath`. Include `projectId` when configured. If the configured ID is unknown or conflicts with the workspace links, report the reason and stop the Istra workflow for this checkout.
+2. If exactly one project matches, use it. If a path-only lookup finds no match, continue the task without Istra. When the user explicitly asks to use Istra, a narrow `list_projects` query can help before considering a new project. If several projects remain plausible, ask the user to confirm the project.
 3. Call `get_project_pulse_summary` to read the current checkpoint, requirement roll-up, queue head, blockers and evidence warnings.
 4. Call `list_work_queues`, then call `list_requirements_page`, `list_operational_work_items_page`, `list_external_blockers` and `list_evidence_page` for the relevant project. Request unresolved blockers and include stale evidence. Follow pagination only as far as the task requires.
 5. Use `search` or `list_project_history_page` when prior decisions, discoveries, runs or evidence may affect the task.

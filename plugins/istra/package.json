@@ -22,6 +22,8 @@
     "assets",
     "instructions",
     "skills",
+    "hooks",
+    "scripts",
     ".claude-plugin",
     ".codex-plugin",
     ".cursor-plugin",

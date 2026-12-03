@@ -231,10 +231,10 @@ export function createMcpServer(service: IstraService, runtimeInfo?: McpRuntimeI
   }, async ({ projectId, limit }) => result(await service.listActivity(projectId, limit)))
 
   server.registerTool('resolve_project', {
-    description: 'Resolve projects linked to a filesystem workspace path. Never matches by title.',
-    inputSchema: z.object({ workspacePath: z.string().trim().min(1).max(4000) }),
+    description: 'Resolve projects linked to a filesystem workspace path, optionally selecting the exact project ID from checkout configuration. An explicit ID must exist and agree with any registered workspace matches.',
+    inputSchema: z.object({ workspacePath: z.string().trim().min(1).max(4000), projectId: z.string().uuid().optional() }),
     annotations: readOnly,
-  }, async ({ workspacePath }) => result(await service.resolveProject(workspacePath)))
+  }, async ({ workspacePath, projectId }) => result(await service.resolveProject(workspacePath, projectId)))
 
   server.registerTool('get_project_pulse_summary', {
     description: 'Read a compact project pulse with requirement, queue, blocker and evidence summaries.',
