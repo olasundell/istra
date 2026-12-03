@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "../../api";
 import { Field, Overlay } from "../../components/Overlay";
 import {
@@ -214,14 +214,25 @@ export function PhaseDialog({ projectId, phase, onClose, onSaved }: FormOverlayP
 export function WorkItemDialog({ projectId, item, phases, labels, onClose, onSaved }: FormOverlayProps & { projectId: string; item?: WorkItem; phases: Phase[]; labels: Label[] }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed save can follow a successful label creation; a retry must reuse that label, not recreate it.
+  const createdLabel = useRef<Label | null>(null);
+
+  async function resolveNewLabel(value: string): Promise<Label | null> {
+    const name = value.trim();
+    if (!name) return null;
+    const known = createdLabel.current ? [...labels, createdLabel.current] : labels;
+    const existing = known.find((label) => label.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (existing) return existing;
+    createdLabel.current = await api.createLabel({ name, colour: null });
+    return createdLabel.current;
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setSaving(true);
     try {
-      const newLabelName = String(form.get("newLabel") ?? "").trim();
-      const newLabel = newLabelName ? await api.createLabel({ name: newLabelName, colour: null }) : null;
+      const newLabel = await resolveNewLabel(String(form.get("newLabel") ?? ""));
       const payload = {
         title: String(form.get("title") ?? ""),
         description: String(form.get("description") ?? "") || null,
@@ -229,7 +240,7 @@ export function WorkItemDialog({ projectId, item, phases, labels, onClose, onSav
         status: String(form.get("status") ?? "open") as WorkItem["status"],
         priority: (String(form.get("priority") ?? "") || null) as WorkItem["priority"],
         phaseId: String(form.get("phaseId") ?? "") || null,
-        labelIds: [...form.getAll("labelIds").map(String), ...(newLabel ? [newLabel.id] : [])],
+        labelIds: [...new Set([...form.getAll("labelIds").map(String), ...(newLabel ? [newLabel.id] : [])])],
       };
       if (item) await api.updateWorkItem(item, payload);
       else await api.createWorkItem(projectId, payload);
