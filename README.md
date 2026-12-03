@@ -146,7 +146,21 @@ codex plugin marketplace add olasundell/istra
 codex plugin add istra@istra
 ```
 
-For unpublished local development, use the checkout's absolute path in the marketplace-add command. Start a new Codex task after installing or updating so its live MCP registry can load the new package.
+For unpublished local development, use the checkout's absolute path in the marketplace-add command.
+
+To rebuild and refresh an existing local installation from this checkout:
+
+```bash
+pnpm plugin:refresh:codex
+# Select a different existing local marketplace, or inspect the plan first:
+pnpm plugin:refresh:codex --marketplace NAME --dry-run
+```
+
+The default target is `istra@personal`. Its registered source must be a dedicated local plugin directory outside this checkout and Codex's cache, such as `~/plugins/istra`. The command discovers that source through `codex plugin list`; it does not change marketplace registration. It builds the plugin, runs the package tests, assigns a unique version to the copied Codex manifest, and reinstalls through `codex plugin add`. It verifies installed file hashes, MCP tool discovery, the running bundle's startup fingerprint, and storage readiness. The previous source is retained at the printed path and restored if installation or verification fails. Repository manifest versions remain unchanged; the command does not stage, commit, push or move the Git checkout. The build can update the generated plugin artefacts.
+
+**After a successful refresh, fully quit and relaunch the desktop app that hosts Codex, then reopen your chat.** Reloading a window or reopening a chat can load fresh skills while keeping its old MCP process alive. Follow the command's printed prompt: call `get_runtime_info` from that chat and compare `bundleSha256` with the printed expected hash, then check `get_storage_status`. The fingerprint is captured when the MCP process starts, so an old process cannot report a newer on-disk bundle as its own. A matching live response completes verification; the command's separate MCP smoke test alone does not establish adoption in an existing chat. The command does not restart the app for you.
+
+Ctrl-C and SIGTERM cancel the refresh, clean up its lock and restore the previous source if replacement has begun. A force-killed process cannot perform recovery: if a later run reports an existing `.refresh.lock`, confirm no refresh is running, inspect the source and any printed previous/failed copies, and reconcile the installation before removing that lock. Do not remove another active run's lock.
 
 ## Claude Code plugin
 
@@ -229,6 +243,7 @@ pnpm dev            # API and Vite development servers
 pnpm build          # server, web and packaged plugin builds
 pnpm build:app      # server and web build without rebuilding plugin artefacts
 pnpm build:plugin   # self-contained MCP runtime and multi-client plugin package
+pnpm plugin:refresh:codex # rebuild, test and refresh the existing local Codex plugin
 pnpm start          # production-style loopback server
 pnpm migrate        # open the database and apply pending migrations
 pnpm storage:status # show the selected backend and redacted readiness status
@@ -241,6 +256,7 @@ pnpm check          # typecheck, tests and all production builds
 pnpm test:plugin    # verify the packaged Codex, Claude Code, Cursor, Hermes and OpenCode plugins
 pnpm test:e2e       # Playwright browser journeys
 pnpm test:deploy    # guarded deployment contract tests (no live database)
+pnpm test:codex-plugin-refresh # isolated Codex refresh and rollback checks
 pnpm deploy:production -- --help # trial-first PostgreSQL deploy and rollback usage
 ```
 

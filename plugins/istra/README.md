@@ -24,6 +24,10 @@ Claude Code caches marketplace plugins by the manifest version, which must be bu
 
 The Codex manifest loads the shared `.mcp.json`, the same two skills, and the bundled MCP runtime. Add the repository or local checkout as a Codex marketplace, then install `istra` from the marketplace name reported by Codex. Codex writes use `client: "codex-plugin:istra"`; Claude Code writes use `client: "claude-plugin:istra"`; Cursor writes use `client: "cursor-plugin:istra"`.
 
+From an Istra source checkout, `pnpm plugin:refresh:codex` rebuilds, tests and refreshes an existing `istra@personal` local installation whose registered source is outside the checkout and Codex cache. Use `--marketplace NAME` for a different existing local marketplace, or `--dry-run` to inspect the target. The command verifies the installed bundle and retains the previous source for recovery.
+
+After refreshing, **fully quit and relaunch the desktop app that hosts Codex**, then reopen your chat. Reloading its window or reopening the chat alone can leave the old MCP process running. Ask the chat to call `get_runtime_info` and compare its startup-captured `bundleSha256` with the hash printed by the command, then confirm `get_storage_status` is ready. The separate smoke test performed by the command does not verify an existing chat's connection.
+
 ## Cursor
 
 Copy this package into Cursor’s local plugin directory (Cursor rejects a symlink whose target is outside `~/.cursor/plugins/local`), then reload the window:
