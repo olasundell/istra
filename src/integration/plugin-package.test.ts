@@ -63,6 +63,7 @@ describe("Codex plugin package", () => {
     expect(skill).toContain('client: "codex-plugin:istra"');
     expect(skill).toContain('client: "claude-plugin:istra"');
     expect(skill).toContain('client: "cursor-plugin:istra"');
+    expect(skill).toContain('client: "antigravity-plugin:istra"');
     expect(agentMetadata).toMatch(/requirements, work and evidence/i);
     expect(reportingMetadata).toMatch(/allow_implicit_invocation: true/);
     expect(reportingSkill).toMatch(/report(?:ing)? concrete or strongly suspected faults/i);

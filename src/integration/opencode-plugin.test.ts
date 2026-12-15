@@ -44,14 +44,19 @@ describe("OpenCode plugin package", () => {
     }
 
     expect(packagedFiles).toEqual(expect.arrayContaining([
+      ".antigravity-plugin/plugin.json",
       ".claude-plugin/plugin.json",
       ".codex-plugin/plugin.json",
       ".mcp.json",
+      "hooks.json",
       "hooks/hooks.json",
+      "mcp_config.json",
+      "rules/AGENTS.md",
       "dist/server.mjs",
       "dist/mcp/stdio.mjs",
       "instructions/opencode-project-memory.md",
       "scripts/checkout-config.mjs",
+      "scripts/antigravity-checkout-hook.mjs",
       "scripts/check-before-istra-tool.mjs",
       "skills/istra-project-memory/SKILL.md",
       "skills/istra-error-reporting/SKILL.md",

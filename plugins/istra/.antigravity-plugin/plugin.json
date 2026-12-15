@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "istra",
+  "displayName": "Istra",
+  "version": "0.1.0",
+  "description": "Durable operational project memory for open-ended work in Antigravity.",
+  "logo": "assets/istra-mark.png",
+  "suggestedPrompts": [
+    "Open the Istra project linked to this checkout and show its current requirements and work queue.",
+    "Record this verification run and link its evidence to the relevant acceptance criterion.",
+    "Report this perceived Istra MCP, plugin, instruction or workflow fault with concise sanitised evidence."
+  ],
+  "author": {
+    "name": "Istra contributors"
+  },
+  "homepage": "https://github.com/olasundell/istra#readme",
+  "repository": "https://github.com/olasundell/istra",
+  "license": "MIT",
+  "keywords": [
+    "project-memory",
+    "checkpoints",
+    "requirements",
+    "evidence",
+    "error-reporting",
+    "local-first"
+  ]
+}

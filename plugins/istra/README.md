@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/istra-mark.png" alt="Istra logo" width="80" height="80"></p>
 <h1 align="center">Istra agent plugins</h1>
 
-This package adds durable, local-first operational project memory to Codex, Claude Code, Cursor, Hermes Agent and OpenCode. Every client starts the same self-contained Node.js MCP server against the database used by the Istra web application, then applies the requirements, work-queue, run, evidence and checkpoint workflow appropriate to its host.
+This package adds durable, local-first operational project memory to Codex, Claude Code, Cursor, Antigravity, Hermes Agent and OpenCode. Every client starts the same self-contained Node.js MCP server against the database used by the Istra web application, then applies the requirements, work-queue, run, evidence and checkpoint workflow appropriate to its host.
 
 The bundle requires Node.js 24 or newer because its MCP runtime uses `node:sqlite`. Set `ISTRA_DATA_DIR` to share a non-default Istra data directory.
 
@@ -21,7 +21,7 @@ Replace the example UUID with the ID of an existing project in the plugin's conf
 - **`{"disabled": true}`** silently skips all Istra calls for the checkout. You can keep a `projectId` in the file while Istra is disabled.
 - **Blank, unreadable, malformed or invalid file** skips Istra and reports the reason once per session. A present file must be a JSON object with only the optional `projectId` and `disabled` keys. When enabled, `projectId` must be a UUID string if supplied. `disabled` must be a boolean if supplied.
 
-The agent checks `.istrarc` locally before using any Istra tool, including explicit commands and fault reporting. When active, the bundled Codex, Claude Code and Cursor hooks also check Istra calls before dispatch. OpenCode 2 removes blocked Istra tools from the session when it can identify the checkout. Hermes applies a pre-tool check for known local workspaces. A host with a static MCP configuration may still show the Istra connection and tools when the checkout has opted out.
+The agent checks `.istrarc` locally before using any Istra tool, including explicit commands and fault reporting. When active, the bundled Codex, Claude Code, Cursor and Antigravity hooks also check Istra calls before dispatch. OpenCode 2 removes blocked Istra tools from the session when it can identify the checkout. Hermes applies a pre-tool check for known local workspaces. A host with a static MCP configuration may still show the Istra connection and tools when the checkout has opted out.
 
 ## Claude Code
 
@@ -40,7 +40,7 @@ Claude Code caches marketplace plugins by the manifest version, which must be bu
 
 ## Codex
 
-The Codex manifest loads the shared `.mcp.json`, the same two skills, and the bundled MCP runtime. Add the repository or local checkout as a Codex marketplace, then install `istra` from the marketplace name reported by Codex. Codex writes use `client: "codex-plugin:istra"`; Claude Code writes use `client: "claude-plugin:istra"`; Cursor writes use `client: "cursor-plugin:istra"`.
+The Codex manifest loads the shared `.mcp.json`, the same two skills, and the bundled MCP runtime. Add the repository or local checkout as a Codex marketplace, then install `istra` from the marketplace name reported by Codex. Codex writes use `client: "codex-plugin:istra"`; Claude Code writes use `client: "claude-plugin:istra"`; Cursor writes use `client: "cursor-plugin:istra"`; Antigravity writes use `client: "antigravity-plugin:istra"`.
 
 From an Istra source checkout, `pnpm plugin:refresh:codex` rebuilds, tests and refreshes an existing `istra@personal` local installation whose registered source is outside the checkout and Codex cache. Use `--marketplace NAME` for a different existing local marketplace, or `--dry-run` to inspect the target. The command verifies the installed bundle and retains the previous source for recovery.
 
@@ -56,6 +56,19 @@ rsync -a --delete /absolute/path/to/istra/plugins/istra/ ~/.cursor/plugins/local
 ```
 
 The Cursor manifest registers `mcp.json`, `skills/`, `rules/` and `commands/` from this directory. Cursor expands `${PLUGIN_ROOT}` in the MCP configuration and starts `dist/mcp/stdio.mjs` from the installed plugin directory. Cursor exposes `/istra-pulse`, `/istra-checkpoint` and `/istra-report-fault`. The repository-root `.cursor-plugin/marketplace.json` is ready for a later marketplace submission.
+
+## Antigravity
+
+Validate and install the plugin locally with the Antigravity CLI (`agy`), then enable or toggle it under **Customizations → Installed** in the Antigravity App or `/plugin` in the CLI:
+
+```bash
+agy plugin validate ./plugins/istra
+agy plugin install /absolute/path/to/istra/plugins/istra
+```
+
+The `.antigravity-plugin/plugin.json` manifest loads `mcp_config.json`, the shared skills, the always-on `rules/AGENTS.md` rule and the root `hooks.json` checkout guard. Antigravity expands `${PLUGIN_ROOT}` and starts `dist/mcp/stdio.mjs` from the installed plugin directory. It namespaces the bundled server as `istra_istra` and lazy-loads its tools through `call_mcp_tool` by default; the checkout guard covers that path and eager MCP tool calls, denying fail-closed when `.istrarc` disables Istra or cannot be validated. Antigravity exposes `/istra-project-memory` and `/istra-error-reporting`. Writes use `client: "antigravity-plugin:istra"`.
+
+`agy plugin validate ./plugins/istra` reports expected multi-tool warnings for `.mcp.json`, `mcp.json`, `hooks/hooks.json` and `commands/`; run it without `--strict` (or filter known multi-tool files from `--json`) in CI. The plugin is a local stdio plugin and is not carried over to Antigravity Remote Agents.
 
 ## Hermes Agent
 

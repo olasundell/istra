@@ -188,7 +188,8 @@ describe("Cursor plugin package", () => {
     const reportFault = await readFile(join(pluginRoot, "commands/istra-report-fault.md"), "utf8");
 
     expect(projectMemory).toContain('client: "cursor-plugin:istra"');
-    expect(errorReporting).toMatch(/Codex, Claude Code, Cursor or OpenCode plugins/);
+    expect(projectMemory).toContain('client: "antigravity-plugin:istra"');
+    expect(errorReporting).toMatch(/Codex, Claude Code, Cursor, Antigravity or OpenCode plugins/);
     expect(errorReporting).toContain('client: "cursor-plugin:istra"');
     expect(errorReporting).toContain("Never report a `report_error` failure");
     expect(rule).toMatch(/^---\n(?:.+\n)*alwaysApply: true\n(?:.+\n)*---/m);

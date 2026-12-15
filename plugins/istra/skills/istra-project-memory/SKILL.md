@@ -19,7 +19,7 @@ Use Istra as the only durable data path for project memory. Do not read or edit 
 
 If Istra’s MCP tools, plugin packaging, bundled instructions or prescribed workflow appears faulty, invoke the `istra-error-reporting` skill and follow its bounded reporting policy. Do not use project work items to report Istra faults.
 
-Select the MCP client identity from the current host before any write: use `client: "codex-plugin:istra"` in Codex, `client: "claude-plugin:istra"` in Claude Code, and `client: "cursor-plugin:istra"` in Cursor. Apply the selected identity to every mutation, including error reports and automation calls.
+Select the MCP client identity from the current host before any write: use `client: "codex-plugin:istra"` in Codex, `client: "claude-plugin:istra"` in Claude Code, `client: "cursor-plugin:istra"` in Cursor, and `client: "antigravity-plugin:istra"` in Antigravity. Apply the selected identity to every mutation, including error reports and automation calls.
 
 1. After the checkout check, call `resolve_project` with the current checkout path as `workspacePath`. Include `projectId` when configured. If the configured ID is unknown or conflicts with the workspace links, report the reason and stop the Istra workflow for this checkout.
 2. If exactly one project matches, use it. If a path-only lookup finds no match, continue the task without Istra. When the user explicitly asks to use Istra, a narrow `list_projects` query can help before considering a new project. If several projects remain plausible, ask the user to confirm the project.

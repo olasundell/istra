@@ -55,10 +55,11 @@ describe("Claude Code plugin package", () => {
     expect(projectMemory).toContain('client: "codex-plugin:istra"');
     expect(projectMemory).toContain('client: "claude-plugin:istra"');
     expect(projectMemory).toContain('client: "cursor-plugin:istra"');
+    expect(projectMemory).toContain('client: "antigravity-plugin:istra"');
     expect(projectMemory).toContain("Before any Istra MCP call");
     expect(projectMemory).toContain("Include `projectId` when configured.");
     expect(projectMemory).toContain("Confirm that `save_checkpoint` returned its snapshot identifier and digest.");
-    expect(errorReporting).toMatch(/Codex, Claude Code, Cursor or OpenCode plugins/);
+    expect(errorReporting).toMatch(/Codex, Claude Code, Cursor, Antigravity or OpenCode plugins/);
     expect(errorReporting).toContain("Before any Istra MCP call, apply the local `.istrarc` check");
     expect(errorReporting).toContain('client: "claude-plugin:istra"');
     expect(errorReporting).toContain("Never report a `report_error` failure");

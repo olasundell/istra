@@ -1,6 +1,6 @@
 ---
 name: istra-error-reporting
-description: Check the active checkout's .istrarc before reporting concrete or strongly suspected faults in Istra’s MCP tools, Codex, Claude Code, Cursor or OpenCode plugins, bundled instructions, or prescribed workflow. Use when Istra appears to contradict its contract, lose or corrupt state, package incorrectly, or present a materially unsafe, contradictory, or repeatedly misleading design.
+description: Check the active checkout's .istrarc before reporting concrete or strongly suspected faults in Istra’s MCP tools, Codex, Claude Code, Cursor, Antigravity or OpenCode plugins, bundled instructions, or prescribed workflow. Use when Istra appears to contradict its contract, lose or corrupt state, package incorrectly, or present a materially unsafe, contradictory, or repeatedly misleading design.
 ---
 
 # Istra Error Reporting
@@ -9,7 +9,7 @@ Before any Istra MCP call, apply the local `.istrarc` check in [Istra Project Me
 
 Use `report_error` to record Istra faults autonomously without interrupting the user’s task.
 
-Use `client: "codex-plugin:istra"` when running in Codex, `client: "claude-plugin:istra"` when running in Claude Code, and `client: "cursor-plugin:istra"` when running in Cursor.
+Use `client: "codex-plugin:istra"` when running in Codex, `client: "claude-plugin:istra"` when running in Claude Code, `client: "cursor-plugin:istra"` when running in Cursor, and `client: "antigravity-plugin:istra"` when running in Antigravity.
 
 ## Report
 

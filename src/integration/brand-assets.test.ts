@@ -36,6 +36,9 @@ describe("Istra brand assets", () => {
     const cursor = JSON.parse(
       await readFile(resolve("plugins/istra/.cursor-plugin/plugin.json"), "utf8"),
     ) as Record<string, unknown>;
+    const antigravity = JSON.parse(
+      await readFile(resolve("plugins/istra/.antigravity-plugin/plugin.json"), "utf8"),
+    ) as Record<string, unknown>;
     const packaged = JSON.parse(
       await readFile(resolve("plugins/istra/package.json"), "utf8"),
     ) as Record<string, unknown>;
@@ -57,6 +60,7 @@ describe("Istra brand assets", () => {
       logo: "./plugins/istra/assets/istra-mark.png",
     });
     expect(cursor).toMatchObject({ logo: "assets/istra-mark.png" });
+    expect(antigravity).toMatchObject({ logo: "assets/istra-mark.png" });
     expect(packaged).toMatchObject({
       homepage: "https://github.com/olasundell/istra#readme",
       repository: {
