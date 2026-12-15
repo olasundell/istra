@@ -10240,8 +10240,17 @@ class IstraService {
     const operation = () => this.operations().createWorkspaceRevision(parsed);
     return this.writeOperational(caller, idempotencyKey, "create_workspace_revision", parsed, operation);
   }
-  async resolveProject(workspacePath) {
-    return await this.operations().resolveProject(workspacePath);
+  async resolveProject(workspacePath, projectId) {
+    const linkedProjects = await this.operations().resolveProject(workspacePath);
+    if (projectId === void 0) return linkedProjects;
+    const linkedProject = linkedProjects.find(({ id: id2 }) => id2 === projectId);
+    if (linkedProject) return [linkedProject];
+    if (linkedProjects.length) {
+      throw new ValidationError(`Configured Istra project ${projectId} conflicts with the registered workspace. Check .istrarc and the workspace registration.`);
+    }
+    const project = await this.repository.getProject(projectId);
+    if (!project) throw new NotFoundError("Configured Istra project", projectId);
+    return [project];
   }
   createRun(projectId, input, idempotencyKey, caller = "ui") {
     const parsed = this.parse(CreateRunSchema, input);
@@ -33155,10 +33164,10 @@ function createMcpServer(service, runtimeInfo2) {
     annotations: readOnly
   }, async ({ projectId, limit: limit2 }) => result(await service.listActivity(projectId, limit2)));
   server2.registerTool("resolve_project", {
-    description: "Resolve projects linked to a filesystem workspace path. Never matches by title.",
-    inputSchema: objectType({ workspacePath: stringType().trim().min(1).max(4e3) }),
+    description: "Resolve projects linked to a filesystem workspace path, optionally selecting the exact project ID from checkout configuration. An explicit ID must exist and agree with any registered workspace matches.",
+    inputSchema: objectType({ workspacePath: stringType().trim().min(1).max(4e3), projectId: stringType().uuid().optional() }),
     annotations: readOnly
-  }, async ({ workspacePath }) => result(await service.resolveProject(workspacePath)));
+  }, async ({ workspacePath, projectId }) => result(await service.resolveProject(workspacePath, projectId)));
   server2.registerTool("get_project_pulse_summary", {
     description: "Read a compact project pulse with requirement, queue, blocker and evidence summaries.",
     inputSchema: objectType({ projectId: stringType().uuid() }),

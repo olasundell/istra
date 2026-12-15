@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -204,6 +204,42 @@ describe('MCP server contract', () => {
     callerOwned.startedAt = '2000-01-01T00:00:00.000Z'
     await writeFile(entrypoint, 'export const version = "replacement"\n')
     expect(structured(await client.callTool({ name: 'get_runtime_info', arguments: {} }))).toEqual(expected)
+  })
+
+  it('resolves a configured project ID across existing workspace links and fresh checkouts', async () => {
+    const service = runtime.service
+    const first = await service.createProject({ title: 'Workspace project' })
+    const second = await service.createProject({ title: 'Another workspace project' })
+    const unrelated = await service.createProject({ title: 'Project without workspace links' })
+    const canonicalRoot = join(dataDir, 'checkout')
+    const alias = join(dataDir, 'alias')
+    const freshCheckout = join(dataDir, 'fresh-checkout')
+    const workspace = await service.createWorkspace({ name: 'Shared checkout', canonicalRoot, aliases: [alias] }, 'test-workspace')
+    await service.linkProjectWorkspace(first.id, workspace.id, 'test-first-link')
+    await service.linkProjectWorkspace(second.id, workspace.id, 'test-second-link')
+
+    const resolveProject = (workspacePath: string, projectId?: string) => client.callTool({
+      name: 'resolve_project', arguments: { workspacePath, projectId },
+    })
+    const ids = (response: unknown) => structured<Project[]>(response).map(({ id }) => id)
+
+    expect(ids(await resolveProject(canonicalRoot)).sort()).toEqual([first.id, second.id].sort())
+    expect(ids(await resolveProject(freshCheckout))).toEqual([])
+    expect(ids(await resolveProject(canonicalRoot, second.id))).toEqual([second.id])
+    expect(ids(await resolveProject(alias, first.id))).toEqual([first.id])
+    expect(ids(await resolveProject(freshCheckout, first.id))).toEqual([first.id])
+    expect(ids(await resolveProject(freshCheckout))).toEqual([])
+
+    expect(await resolveProject(alias, unrelated.id)).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: expect.stringContaining('conflicts with the registered workspace') }],
+    })
+    const unknownId = randomUUID()
+    expect(await resolveProject(freshCheckout, unknownId)).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: expect.stringContaining(`Configured Istra project ${unknownId} was not found`) }],
+    })
+    expect((await resolveProject(freshCheckout, 'not-a-uuid')).isError).toBe(true)
   })
 
   it('returns machine-readable results and records MCP client provenance on writes', async () => {

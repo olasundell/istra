@@ -2,7 +2,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -44,17 +44,28 @@ describe("OpenCode plugin package", () => {
     }
 
     expect(packagedFiles).toEqual(expect.arrayContaining([
+      ".antigravity-plugin/plugin.json",
       ".claude-plugin/plugin.json",
       ".codex-plugin/plugin.json",
       ".mcp.json",
+      "hooks.json",
+      "hooks/hooks.json",
+      "mcp_config.json",
+      "rules/AGENTS.md",
       "dist/server.mjs",
       "dist/mcp/stdio.mjs",
       "instructions/opencode-project-memory.md",
+      "scripts/checkout-config.mjs",
+      "scripts/antigravity-checkout-hook.mjs",
+      "scripts/check-before-istra-tool.mjs",
       "skills/istra-project-memory/SKILL.md",
       "skills/istra-error-reporting/SKILL.md",
       "skills/istra-error-reporting/agents/openai.yaml",
     ]));
-    expect(instructions).toContain("Call `istra_resolve_project` first with the current checkout path.");
+    const checkoutCheck = instructions.indexOf("Before any Istra MCP call");
+    expect(checkoutCheck).toBeGreaterThanOrEqual(0);
+    expect(instructions.indexOf("call `istra_resolve_project`")).toBeGreaterThan(checkoutCheck);
+    expect(instructions).toContain("Include `projectId` when configured.");
     expect(instructions).toContain("Call `istra_get_project_pulse_summary`");
     for (const tool of ["istra_list_requirements_page", "istra_list_operational_work_items_page", "istra_list_external_blockers", "istra_list_evidence_page"]) {
       expect(instructions).toContain(`\`${tool}\``);
@@ -124,6 +135,36 @@ describe("OpenCode plugin package", () => {
     expect(status).toHaveBeenCalledWith({ query: { directory }, signal: expect.any(AbortSignal) });
   });
 
+  it("checks the OpenCode 1 checkout before querying status or executing an Istra tool", async () => {
+    const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
+    const directory = await mkdtemp(join(tmpdir(), "istra-opencode-workspace-"));
+    try {
+      const marker = join(directory, ".istrarc");
+      await writeFile(marker, '{"disabled":true}');
+      const status = vi.fn().mockResolvedValue({ data: { istra: { status: "connected" } } });
+      const hooks = await plugin.server({ client: { mcp: { status } }, directory } as unknown as Parameters<typeof plugin.server>[0]);
+      const addInstructions = hooks["experimental.chat.system.transform"]!;
+      const input = {} as Parameters<typeof addInstructions>[0];
+      const system: string[] = [];
+      await addInstructions(input, { system });
+      expect(status).not.toHaveBeenCalled();
+      expect(system).toEqual([expect.stringMatching(/Istra is disabled for this checkout/)]);
+
+      const beforeTool = hooks["tool.execute.before"]!;
+      const call = { sessionID: "test-session", callID: "test-call" };
+      await expect(beforeTool({ ...call, tool: "read" }, { args: {} })).resolves.toBeUndefined();
+      await expect(beforeTool({ ...call, tool: "istra_report_error" }, { args: {} })).rejects.toThrow("Istra is disabled");
+
+      await writeFile(marker, "");
+      const invalid: string[] = [];
+      await addInstructions(input, { system: invalid });
+      expect(status).not.toHaveBeenCalled();
+      expect(invalid).toEqual([expect.stringMatching(/\.istrarc is blank/)]);
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
   it("registers Istra and its instructions through the OpenCode 2 setup API", async () => {
     vi.stubEnv("PATH", dirname(process.execPath));
     const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
@@ -152,17 +193,59 @@ describe("OpenCode plugin package", () => {
     expect(hookName).toBe("context");
     const existing = { type: "text", text: "Existing instructions" };
     const system = [existing];
-    addInstructions({ system, tools: { other_mcp_tool: {} } });
-    addInstructions({ system, tools: { istra_resolve_project: {} } });
+    const sessionID = "test-session";
+    await addInstructions({ sessionID, system, tools: { other_mcp_tool: {} } });
+    await addInstructions({ sessionID, system, tools: { istra_resolve_project: {} } });
     expect(system).toEqual([existing]);
 
     const tools = { istra_resolve_project: {}, istra_get_project_pulse_summary: {} };
-    addInstructions({ system, tools });
-    addInstructions({ system, tools });
+    await addInstructions({ sessionID, system, tools });
+    await addInstructions({ sessionID, system, tools });
     expect(system).toEqual([existing, { type: "text", text: await readFile(instructionPath, "utf8") }]);
 
     const disconnectedSystem = [existing];
-    addInstructions({ system: disconnectedSystem, tools: {} });
+    await addInstructions({ sessionID, system: disconnectedSystem, tools: {} });
     expect(disconnectedSystem).toEqual([existing]);
+  });
+
+  it("filters Istra tools in the active OpenCode 2 session before injecting instructions", async () => {
+    const { default: plugin } = await import(entry) as typeof import("../adapters/opencode/plugin.js");
+    type Context = Parameters<typeof plugin.setup>[0];
+    const directory = await mkdtemp(join(tmpdir(), "istra-opencode-workspace-"));
+    try {
+      const get = vi.fn().mockResolvedValue({ location: { directory } });
+      const hook = vi.fn<Context["session"]["hook"]>().mockResolvedValue(undefined);
+      await plugin.setup({ mcp: { transform: vi.fn() }, session: { get, hook } });
+      const [, addInstructions] = hook.mock.calls[0]!;
+      type Event = Parameters<typeof addInstructions>[0];
+      const createEvent = (): Event => ({
+        sessionID: "active-session",
+        system: [],
+        tools: { istra_resolve_project: {}, istra_get_project_pulse_summary: {}, istra_report_error: {}, read: {} },
+      });
+
+      const marker = join(directory, ".istrarc");
+      await writeFile(marker, '{"disabled":true}');
+      const disabled = createEvent();
+      await addInstructions(disabled);
+      expect(get).toHaveBeenLastCalledWith({ sessionID: disabled.sessionID });
+      expect(disabled.tools).toEqual({ read: {} });
+      expect(disabled.system).toEqual([]);
+
+      await writeFile(marker, "{");
+      const malformed = createEvent();
+      await addInstructions(malformed);
+      expect(malformed.tools).toEqual({ read: {} });
+      expect(malformed.system).toEqual([{ type: "text", text: expect.stringMatching(/malformed JSON/) }]);
+
+      const projectId = "550e8400-e29b-41d4-a716-446655440000";
+      await writeFile(marker, JSON.stringify({ projectId }));
+      const enabled = createEvent();
+      await addInstructions(enabled);
+      expect(enabled.tools).toHaveProperty("istra_report_error");
+      expect(enabled.system).toEqual([{ type: "text", text: expect.stringContaining(`Use projectId ${projectId}`) }]);
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
   });
 });

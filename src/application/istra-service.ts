@@ -42,7 +42,7 @@ import {
   WaitForQueueChangesSchema,
 } from '../domain/automation.js'
 import { decodeAutomationCursor, encodeAutomationCursor } from './automation-cursor.js'
-import { AppError, UnsupportedOperationError, ValidationError } from './errors.js'
+import { AppError, NotFoundError, UnsupportedOperationError, ValidationError } from './errors.js'
 import type { Awaitable, DataProtection, ExportBundle, IstraRepository, OperationalRepository, StorageStatus } from './ports.js'
 
 const ExportBundleSchema = z.object({
@@ -342,7 +342,20 @@ export class IstraService {
   createWorkspace(input: unknown, idempotencyKey?: string, caller: OperationalCaller = 'ui') { const parsed = this.parse(CreateWorkspaceSchema, input); const operation = () => this.operations().createWorkspace(parsed); return this.writeOperational(caller, idempotencyKey, 'create_workspace', parsed, operation) }
   linkProjectWorkspace(projectId: string, workspaceId: string, idempotencyKey?: string, caller: OperationalCaller = 'ui') { const operation = () => this.operations().linkProjectWorkspace(projectId, workspaceId); return this.writeOperational(caller, idempotencyKey, 'link_project_workspace', { projectId, workspaceId }, operation) }
   createWorkspaceRevision(input: unknown, idempotencyKey?: string, caller: OperationalCaller = 'ui') { const parsed = this.parse(CreateWorkspaceRevisionSchema, input); const operation = () => this.operations().createWorkspaceRevision(parsed); return this.writeOperational(caller, idempotencyKey, 'create_workspace_revision', parsed, operation) }
-  async resolveProject(workspacePath: string) { return await this.operations().resolveProject(workspacePath) }
+  async resolveProject(workspacePath: string, projectId?: string) {
+    const linkedProjects = await this.operations().resolveProject(workspacePath)
+    if (projectId === undefined) return linkedProjects
+
+    const linkedProject = linkedProjects.find(({ id }) => id === projectId)
+    if (linkedProject) return [linkedProject]
+    if (linkedProjects.length) {
+      throw new ValidationError(`Configured Istra project ${projectId} conflicts with the registered workspace. Check .istrarc and the workspace registration.`)
+    }
+
+    const project = await this.repository.getProject(projectId)
+    if (!project) throw new NotFoundError('Configured Istra project', projectId)
+    return [project]
+  }
   createRun(projectId: string, input: unknown, idempotencyKey?: string, caller: OperationalCaller = 'ui') { const parsed = this.parse(CreateRunSchema, input); const operation = () => this.operations().createRun(projectId, parsed); return this.writeOperational(caller, idempotencyKey, 'create_run', { projectId, parsed }, operation) }
   async listRuns(projectId: string) { return await this.operations().listRuns(projectId) }
   async listRunsPage(projectId: string, input: unknown = {}) { const parsed = this.parse(PageRequestSchema, input); return await this.operations().listRunsPage(projectId, parsed.limit, parsed.cursor) }

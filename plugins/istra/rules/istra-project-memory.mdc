@@ -3,7 +3,9 @@ description: Use Istra MCP as the only durable project-memory path in Cursor.
 alwaysApply: true
 ---
 
-Istra is the only durable project-memory path. Do not bypass its MCP tools through REST, direct SQLite access, or a second tracker.
+Apply the local `.istrarc` check in `istra-project-memory` before any Istra MCP call. Continue with Istra only if the checkout check permits it.
+
+When the checkout permits Istra, use its MCP tools as the only durable project-memory path. Do not bypass them through REST, direct SQLite access, or a second tracker.
 
 Use `client: "cursor-plugin:istra"` on every write, including error reports and automation calls.
 

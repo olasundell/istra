@@ -12,6 +12,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM dependencies AS build
 COPY index.html tsconfig.json tsconfig.server.json vite.config.ts ./
+COPY plugins/istra/scripts ./plugins/istra/scripts
 COPY src ./src
 RUN pnpm build:app
 
